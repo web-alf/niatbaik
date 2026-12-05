@@ -108,6 +108,20 @@ FROM invoices i
 WHERE i.invoice_number LIKE 'INV-SEED%'
   AND NOT EXISTS (SELECT 1 FROM donations dn WHERE dn.invoice_id = i.id);
 
+-- Doa/pesan donatur (dummy), sesuai kampanyenya. Hanya menimpa invoice INV-SEED*.
+UPDATE invoices i SET message = m.msg
+FROM (VALUES
+  ('INV-SEED0001', 'Semoga setiap tetes air yang mengalir menjadi amal jariyah bagi kita semua.'),
+  ('INV-SEED0002', 'Semoga Aira segera sehat dan bisa bermain lagi. Aamiin.'),
+  ('INV-SEED0003', 'Barakallahu fiikum atas amanahnya. Semoga dilancarkan segala urusan.'),
+  ('INV-SEED0004', 'Semoga para penerima beasiswa menjadi generasi yang bermanfaat bagi umat.'),
+  ('INV-SEED0005', 'Untuk almarhum ayah, semoga amal ini menjadi pahala yang mengalir untuknya. Semoga Aira lekas pulih.'),
+  ('INV-SEED0006', 'Semoga warga Lengkong tidak perlu lagi berjalan jauh untuk mendapat air bersih. Aamiin.'),
+  ('INV-SEED0011', 'Semoga saudara-saudara kita di Demak diberi kekuatan dan kesabaran.'),
+  ('INV-SEED0012', 'Semoga usaha ibu-ibu diberkahi dan dimudahkan rezekinya. Aamiin.')
+) AS m(invno, msg)
+WHERE i.invoice_number = m.invno;
+
 -- ============================================================
 -- ARTICLES (Berita) — 6 rows: 5 Published (staggered dates) + 1 Draft
 -- Drives: admin Berita list/grid, public /berita hero slider + list, detail page.

@@ -1136,6 +1136,9 @@ export function CampaignPage({ c: listItem, onNav }: any) {
             ...d,
             raised: d.total_raised ?? listItem.raised ?? 0,
             donors: d.donor_count ?? listItem.donors ?? 0,
+            // `donors` above is the COUNT (shared with the list shape); keep the paid-donor
+            // list (with doa) under its own key so it isn't clobbered by the number.
+            donorList: Array.isArray(d.donors) ? d.donors : [],
             daysLeft: d.days_left ?? listItem.daysLeft ?? 0,
             thumb: listItem.thumb || (d.image ? '/uploads/' + d.image : ''),
             category: d.category || listItem.category,
@@ -1203,7 +1206,7 @@ export function CampaignPage({ c: listItem, onNav }: any) {
   }, [c]);
   // Prefer the campaign's own paid-donor list from the detail endpoint; fall back
   // to the global recent-transactions feed only when detail hasn't loaded.
-  const detailDonors = (detail && Array.isArray(detail.donors)) ? detail.donors : null;
+  const detailDonors = (detail && Array.isArray(detail.donorList)) ? detail.donorList : null;
   const txFeed = useDataStore((s) => s.transactions);
   // Fallback feed is GLOBAL (all campaigns) — scope it to THIS campaign or another
   // campaign's donors/doa would show here while the detail fetch is in flight.
@@ -1375,6 +1378,24 @@ export function CampaignPage({ c: listItem, onNav }: any) {
                 <div className="text-[11px] lg:text-xs font-bold uppercase tracking-wider text-mute">Donasi terkumpul</div>
                 <div className="mt-0.5 text-2xl lg:text-3xl font-extrabold text-brand-600 leading-none">{fmtIDR(c.raised)}</div>
                 <div className="text-xs lg:text-sm text-mute mt-1">dari target <b>{fmtIDR(c.target)}</b></div>
+                {/* Progress bar: thick navy bar + "Terkumpul / N donatur" row. A tiny but
+                    non-zero progress keeps a 2% sliver so the bar never reads as empty. */}
+                {(() => {
+                  const raised = Number(c.raised) || 0, target = Number(c.target) || 0;
+                  const pct = target > 0 ? Math.min(100, (raised / target) * 100) : 0;
+                  const w = raised > 0 ? Math.max(pct, 2) : 0;
+                  return (
+                    <div className="mt-4">
+                      <div className="h-3 w-full rounded-full bg-slate-100 overflow-hidden" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(pct)} aria-label="Progres donasi">
+                        <div className="h-full rounded-full bg-[#2a4590] transition-all" style={{ width: w + '%' }}/>
+                      </div>
+                      <div className="mt-2 flex items-center justify-between text-xs lg:text-sm text-mute">
+                        <span>Terkumpul <b className="text-[#2a4590] text-sm lg:text-base">{fmtIDRShort(raised)}</b> · {pctLabel(raised, target)}</span>
+                        <span>{fmtNum(c.donors)} donatur</span>
+                      </div>
+                    </div>
+                  );
+                })()}
                 <PrimaryBtn size="lg" className="w-full mt-3" onClick={() => setView('form')}>
                   <Icon name="heart" size={18}/> {ctaLabel}
                 </PrimaryBtn>

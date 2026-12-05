@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"strconv"
 
 	"github.com/anrdart/niatbaik-api/internal/config"
 	"github.com/anrdart/niatbaik-api/internal/dto/request"
@@ -120,12 +121,31 @@ func (h *PublicHandler) GetCampaign(c echo.Context) error {
 
 	// Get recent donors from paid invoices
 	donations, _ := h.donationRepo.FindByCampaign(campaign.ID, 20)
+	donors := toCampaignDonors(donations)
+
+	// Map updates
+	var updates []response.CampaignUpdateItem
+	for _, u := range campaign.Updates {
+		updates = append(updates, response.CampaignUpdateItem{
+			Title:     u.Title,
+			Body:      u.Body,
+			Image:     u.Image,
+			CreatedAt: u.CreatedAt,
+		})
+	}
+
+	detail := response.ToCampaignDetail(campaign, donorCount, donors, updates)
+	return c.JSON(http.StatusOK, response.SuccessResponse(detail, "success"))
+}
+
+// toCampaignDonors maps paid donations to the public donor shape. The donor's prayer
+// ("doa") is suppressed for anonymous donations so an "Anonim" entry never carries an
+// identifying free-text note.
+func toCampaignDonors(donations []model.Donation) []response.CampaignDonor {
 	var donors []response.CampaignDonor
 	for _, d := range donations {
 		name := d.DonorName
 		isAnon := false
-		// Donor's prayer/message ("doa"). Suppressed for anonymous donations so an
-		// "Anonim" entry never carries an identifying free-text note.
 		msg := ""
 		if d.Invoice.IsAnonymous {
 			name = "Anonim"
@@ -141,20 +161,43 @@ func (h *PublicHandler) GetCampaign(c echo.Context) error {
 			CreatedAt:   d.CreatedAt,
 		})
 	}
+	return donors
+}
 
-	// Map updates
-	var updates []response.CampaignUpdateItem
-	for _, u := range campaign.Updates {
-		updates = append(updates, response.CampaignUpdateItem{
-			Title:     u.Title,
-			Body:      u.Body,
-			Image:     u.Image,
-			CreatedAt: u.CreatedAt,
-		})
+// ListCampaignDonors serves GET /campaigns/:slug/donors?page=&limit= — one page of a
+// campaign's paid donors with their doa (newest first). The detail endpoint only embeds
+// the first 20; this backs the "Load more" button so every doa is reachable.
+func (h *PublicHandler) ListCampaignDonors(c echo.Context) error {
+	campaign, err := h.campaignRepo.FindBySlugOrID(c.Param("slug"))
+	if err != nil {
+		return c.JSON(http.StatusNotFound, response.ErrorResponse("Campaign not found"))
 	}
-
-	detail := response.ToCampaignDetail(campaign, donorCount, donors, updates)
-	return c.JSON(http.StatusOK, response.SuccessResponse(detail, "success"))
+	page, _ := strconv.Atoi(c.QueryParam("page"))
+	limit, _ := strconv.Atoi(c.QueryParam("limit"))
+	if page < 1 {
+		page = 1
+	}
+	if limit < 1 {
+		limit = 20
+	}
+	if limit > 50 {
+		limit = 50
+	}
+	donations, total, err := h.donationRepo.FindByCampaignPage(campaign.ID, limit, (page-1)*limit)
+	if err != nil {
+		return c.JSON(http.StatusInternalServerError, response.ErrorResponse("Failed to fetch donors"))
+	}
+	donors := toCampaignDonors(donations)
+	if donors == nil {
+		donors = []response.CampaignDonor{}
+	}
+	return c.JSON(http.StatusOK, response.SuccessResponse(map[string]interface{}{
+		"donors":   donors,
+		"page":     page,
+		"limit":    limit,
+		"total":    total,
+		"has_more": int64(page*limit) < total,
+	}, "success"))
 }
 
 func (h *PublicHandler) ListCategories(c echo.Context) error {

@@ -1210,8 +1210,32 @@ export function CampaignPage({ c: listItem, onNav }: any) {
   const txFeed = useDataStore((s) => s.transactions);
   // Fallback feed is GLOBAL (all campaigns) — scope it to THIS campaign or another
   // campaign's donors/doa would show here while the detail fetch is in flight.
-  const recentDonors = detailDonors
+  // Extra pages fetched via "Load more". The detail payload embeds only the first 20
+  // paid donors, so the rest come from GET /campaigns/:slug/donors (page 2, 3, …).
+  const [moreDonors, setMoreDonors] = useState<any[]>([]);
+  const [donorPage, setDonorPage] = useState(1);
+  const [donorsLoading, setDonorsLoading] = useState(false);
+  const [donorsDone, setDonorsDone] = useState(false);
+  useEffect(() => { setMoreDonors([]); setDonorPage(1); setDonorsDone(false); }, [slug]);
+  const baseDonors = detailDonors
     || (txFeed || []).filter((t: any) => t.isPaid && t.campaignId && t.campaignId === (listItem && listItem.id)).slice(0, 8);
+  const recentDonors = detailDonors ? [...detailDonors, ...moreDonors] : baseDonors;
+  const totalDonors = Number(detail?.donors) || 0; // paid-donor COUNT from the detail payload
+  const hasMoreDonors = !!detailDonors && !donorsDone && recentDonors.length < totalDonors;
+  const loadMoreDonors = async () => {
+    if (donorsLoading || !slug) return;
+    setDonorsLoading(true);
+    try {
+      const next = donorPage + 1;
+      const r = await api.campaignDonors(slug, next, 20);
+      const items = Array.isArray(r?.data?.donors) ? r.data.donors : [];
+      if (!mountedRef.current) return;
+      setMoreDonors((prev) => [...prev, ...items]);
+      setDonorPage(next);
+      if (!r?.data?.has_more || items.length === 0) setDonorsDone(true);
+    } catch { /* keep the button so the donor can retry */ }
+    finally { if (mountedRef.current) setDonorsLoading(false); }
+  };
   const updates = (detail && Array.isArray(detail.updates)) ? detail.updates : null;
 
   // Admin-customizable CTA label for the campaign page (button1). The form's
@@ -1225,7 +1249,7 @@ export function CampaignPage({ c: listItem, onNav }: any) {
   const tabs = [
     { v:'story', l:'Cerita' },
     { v:'updates', l:`Update (${updateCount})` },
-    { v:'donors', l:`Donatur (${recentDonors.length})` },
+    { v:'donors', l:`Donatur (${totalDonors || recentDonors.length})` },
     { v:'faq', l:'FAQ' },
   ];
 
@@ -1427,9 +1451,9 @@ export function CampaignPage({ c: listItem, onNav }: any) {
                 </div>
 
                 <div className="mt-5">
-                  {tab === 'story' && <><CampaignStory c={c}/><FundraiserCTA c={c}/><FundraiserSection c={c}/><DonorPrayers donors={recentDonors}/></>}
+                  {tab === 'story' && <><CampaignStory c={c}/><FundraiserCTA c={c}/><FundraiserSection c={c}/><DonorPrayers donors={recentDonors} hasMore={hasMoreDonors} loading={donorsLoading} onLoadMore={loadMoreDonors}/></>}
                   {tab === 'updates' && <CampaignUpdates updates={updates}/>}
-                  {tab === 'donors' && <CampaignDonors donors={recentDonors}/>}
+                  {tab === 'donors' && <CampaignDonors donors={recentDonors} hasMore={hasMoreDonors} loading={donorsLoading} onLoadMore={loadMoreDonors}/>}
                   {tab === 'faq' && <CampaignFAQ/>}
                 </div>
               </div>
@@ -2740,14 +2764,14 @@ function FundraiserSection({ c }: any) {
 // stripped server-side, so no identifying text can leak here. Handles both the
 // detail-endpoint shape ({name, message, created_at}) and the legacy tx feed
 // ({donor, message, date}). Hidden entirely when no donor left a message.
-function DonorPrayers({ donors }: any) {
+function DonorPrayers({ donors, hasMore, loading, onLoadMore }: any) {
   const [shownN, setShownN] = useState(5);
   const list = (Array.isArray(donors) ? donors : []).filter((d: any) => (d.message || '').trim());
   const shown = list.slice(0, shownN);
   return (
     <div className="mt-6">
       <div className="flex items-center gap-2 font-bold text-ink">
-        <Icon name="heart" size={18} className="text-rose-500"/> Doa-doa orang baik {list.length > 0 && <span className="text-mute font-semibold">({list.length})</span>}
+        <Icon name="heart" size={18} className="text-rose-500"/> Doa-doa orang baik {list.length > 0 && <span className="text-mute font-semibold">({list.length}{hasMore ? "+" : ""})</span>}
       </div>
       {list.length === 0 && (
         <p className="mt-3 text-sm text-mute italic">Belum ada doa. Jadilah yang pertama berdonasi dan kirimkan doa terbaik untuk program ini.</p>
@@ -2760,10 +2784,10 @@ function DonorPrayers({ donors }: any) {
           return <PrayerCard key={i} name={name} when={when} message={(d.message || '').trim()}/>;
         })}
       </div>
-      {list.length > shownN && (
-        <button onClick={() => setShownN((n) => n + 5)}
-          className="mt-3 w-full py-2 rounded-xl border border-line text-sm font-bold text-brand-600 hover:bg-bg2">
-          Load more
+      {(list.length > shownN || hasMore) && (
+        <button disabled={loading} onClick={() => { if (list.length <= shownN && hasMore && onLoadMore) onLoadMore(); setShownN((n) => n + 5); }}
+          className="mt-3 w-full py-2 rounded-xl border border-line text-sm font-bold text-brand-600 hover:bg-bg2 disabled:opacity-60">
+          {loading ? 'Memuat…' : 'Load more'}
         </button>
       )}
     </div>
@@ -2871,7 +2895,7 @@ function CampaignUpdates({ updates }: any) {
   );
 }
 
-function CampaignDonors({ donors }: any) {
+function CampaignDonors({ donors, hasMore, loading, onLoadMore }: any) {
   const list = Array.isArray(donors) ? donors : [];
   if (!list.length) {
     return <div className="text-sm text-mute italic py-2">Jadilah donatur pertama untuk campaign ini.</div>;
@@ -2906,6 +2930,12 @@ function CampaignDonors({ donors }: any) {
           </div>
         );
       })}
+      {hasMore && (
+        <button disabled={loading} onClick={() => onLoadMore && onLoadMore()}
+          className="mt-2 w-full py-2 rounded-xl border border-line text-sm font-bold text-brand-600 hover:bg-bg2 disabled:opacity-60">
+          {loading ? 'Memuat…' : 'Load more'}
+        </button>
+      )}
     </div>
   );
 }

@@ -344,6 +344,8 @@ export const api = {
   // Public
   campaigns(params = '') { return this.get<any[]>('/campaigns' + (params ? '?' + params : '')); },
   campaign(slug: string) { return this.get<any>('/campaigns/' + slug); },
+  // One page of a campaign's paid donors + doa (backs "Load more"; detail embeds only the first 20).
+  campaignDonors(slug: string, page = 1, limit = 20) { return this.get<any>('/campaigns/' + slug + '/donors?page=' + page + '&limit=' + limit); },
   categories() { return this.get<any[]>('/categories'); },
   createCategory(data: unknown) { return this.post('/admin/categories', data); },
   updateCategory(id: string | number, data: unknown) { return this.put('/admin/categories/' + id, data); },

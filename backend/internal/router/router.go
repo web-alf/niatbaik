@@ -111,6 +111,7 @@ func Setup(e *echo.Echo, db *gorm.DB, cfg *config.Config) *service.GoogleAdsWork
 	// Public routes (no auth)
 	api.GET("/campaigns", publicHandler.ListCampaigns)
 	api.GET("/campaigns/:slug", publicHandler.GetCampaign)
+	api.GET("/campaigns/:slug/donors", publicHandler.ListCampaignDonors)
 	api.GET("/categories", publicHandler.ListCategories)
 	// Public news ("Berita"). Published rows only — drafts 404 here.
 	api.GET("/articles", articleHandler.ListPublic)
